@@ -1,0 +1,13 @@
+/target
+**/*.rs.bk
+*.whl
+*.pyd
+*.so
+__pycache__/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+*_P1S_optimized.3mf
+/PrintingAssistant_Output
+printing_assistant_workspace.json

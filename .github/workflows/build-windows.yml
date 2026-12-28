@@ -1,0 +1,41 @@
+name: Build Windows Companion & Native Extension
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Windows x86_64 Native GUI + CLI + Orca Plugin
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Core & CLI Tests on Windows
+        run: cargo test -p pa-core -p printing-assistant
+
+      - name: Build Stripped Release Executable
+        run: cargo build --release -p printing-assistant
+
+      - name: Package Windows Portable Bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/PrintingAssistant-Windows-x64 | Out-Null
+          Copy-Item target/release/printing-assistant.exe dist/PrintingAssistant-Windows-x64/
+          Copy-Item orca_plugin/p1s_printing_assistant.py dist/PrintingAssistant-Windows-x64/
+          Copy-Item README.md dist/PrintingAssistant-Windows-x64/
+
+      - name: Upload Windows Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrintingAssistant-Windows-x86_64
+          path: dist/PrintingAssistant-Windows-x64/

@@ -1,0 +1,16 @@
+[package]
+name = "pa-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Native PyO3 Rust extension for OrcaSlicer's embedded Python plugin runtime"
+
+[lib]
+name = "printing_assistant_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pa-core = { path = "../pa-core" }
+serde_json.workspace = true
+pyo3 = { version = "0.24", features = ["extension-module", "abi3-py312"] }

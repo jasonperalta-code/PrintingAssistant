@@ -1,0 +1,25 @@
+[package]
+name = "printing-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Lightweight Bambu Studio & OrcaSlicer companion optimizer for Bambu Lab P1S + AMS + Creality Dryer"
+
+[[bin]]
+name = "printing-assistant"
+path = "src/main.rs"
+
+[dependencies]
+pa-core = { path = "../pa-core" }
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }

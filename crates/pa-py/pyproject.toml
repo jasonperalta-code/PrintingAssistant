@@ -1,0 +1,16 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "printing-assistant-native"
+version = "0.1.0"
+description = "Native Rust PyO3 extension for OrcaSlicer P1S + AMS + Creality Dryer optimization"
+requires-python = ">=3.12"
+authors = [{ name = "Jason Peralta" }]
+license = { text = "MIT" }
+
+[tool.maturin]
+module-name = "printing_assistant_native"
+bindings = "pyo3"
+strip = true
