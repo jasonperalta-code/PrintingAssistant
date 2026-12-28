@@ -4,6 +4,14 @@ An ultra-lightweight, **brand-adaptable Rust** companion for **Bambu Studio** an
 
 Built with pure Rust (`eframe`/`egui` + `rayon`, zero Electron or WebView bloat), it compiles to a single portable Windows executable (plus an optional **native OrcaSlicer plugin & PyO3 wheel**) and stores **100% of generated files in a user-specified destination folder** (never `%APPDATA%`).
 
+### Quick Install (Windows 10 / 11 PowerShell — No Rust Required)
+
+```powershell
+irm https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1 | iex
+```
+
+*(Prompts you for your user-specified install & destination folders, verifies SHA-256 release checksums, configures your workspace, and optionally adds `printing-assistant` to your User `PATH` and exports the native OrcaSlicer plugin. See [full PowerShell installation options](#windows-powershell-installation--build) below.)*
+
 ---
 
 ## Table of Contents
@@ -17,7 +25,7 @@ Built with pure Rust (`eframe`/`egui` + `rayon`, zero Electron or WebView bloat)
 - [High-Yield Calibration Suite & Closed-Loop Learning](#high-yield-calibration-suite--closed-loop-learning)
 - [Occasional Still-Only P1S Chamber Camera Evaluator](#occasional-still-only-p1s-chamber-camera-evaluator)
 - [Interactive Defect Troubleshooter](#interactive-defect-troubleshooter)
-- [Windows Build & Installation](#windows-build--installation)
+- [Windows PowerShell Installation & Build](#windows-powershell-installation--build)
 - [Desktop GUI Walkthrough](#desktop-gui-walkthrough)
 - [Complete CLI Reference](#complete-cli-reference)
 - [Slicer Integrations (Bambu Studio & Native OrcaSlicer Plugin)](#slicer-integrations-bambu-studio--native-orcaslicer-plugin)
@@ -79,9 +87,10 @@ PrintingAssistant/
 ├── orca_plugin/
 │   └── p1s_printing_assistant.py      # PEP 723 native OrcaSlicer main-window Tab + Dock Panel + Slicing Guard
 ├── scripts/
-│   └── build-windows.ps1              # One-step Windows release builder & destination folder configurator
+│   ├── install.ps1                    # Prebuilt GitHub Release PowerShell installer (zero AppData)
+│   └── build-windows.ps1              # Local Windows Rust release builder & destination configurator
 └── .github/workflows/
-    └── build-windows.yml              # Automated Windows x86_64 `.exe` build & test CI workflow
+    └── build-windows.yml              # Automated Windows x86_64 `.exe` CI & GitHub Release publisher
 ```
 
 ---
@@ -192,26 +201,90 @@ Available in GUI **Tab 6** (with **1-Click Apply Fix to Current Preset**) and `p
 
 ---
 
-## Windows Build & Installation
+## Windows PowerShell Installation & Build
 
-### Option A: One-Step PowerShell Build Script
+All installation methods install into **your user-specified folder** and store all presets, calibration coupons, brand catalogs, plugins, and occasional camera stills in your chosen **Destination Folder** (**never `%APPDATA%`**).
 
-```powershell
-.\scripts\build-windows.ps1 -DestinationDir "D:\3DPrinting\P1S_Assistant" -ExportOrcaPlugin
-```
+### Option A (Recommended): One-Line Interactive PowerShell Install (No Rust Required)
 
-Pass `-BuildNativeWheel` as well if `maturin` (`pip install maturin`) is installed and you want the compiled PyO3 `.whl` extension alongside the portable `.exe`.
-
-### Option B: Direct Cargo Build
+Open **Windows PowerShell** (`powershell.exe` 5.1+) or **PowerShell 7** (`pwsh`) and run:
 
 ```powershell
-cargo build --release -p printing-assistant
-.\target\release\printing-assistant.exe
+irm https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1 | iex
 ```
 
-### Option C: GitHub Actions Prebuilt Artifact
+What this installer does:
+1. Prompts you for your **Install Folder** (defaults to `$HOME\PrintingAssistant` if you press `Enter`) and your **User Destination Folder** (defaults to `<InstallFolder>\PrintingAssistant_Output` — never `%APPDATA%`).
+2. Downloads `PrintingAssistant-Windows-x86_64.zip` and `SHA256SUMS.txt` from the latest [GitHub Release](https://github.com/jasonperalta-code/PrintingAssistant/releases/latest) and verifies the **SHA-256 checksum**.
+3. Extracts `printing-assistant.exe` and `p1s_printing_assistant.py`, clears Windows Mark-of-the-Web (`Unblock-File`), and persists your chosen destination folder via `printing-assistant.exe set-destination`.
+4. Optionally adds the install folder to your **User `PATH`**, exports the **native OrcaSlicer plugin** bundle into `<DestinationDir>\orca_plugins\p1s_printing_assistant`, and creates a **Desktop shortcut**.
 
-Every push or tag on `main` triggers [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml), producing the `PrintingAssistant-Windows-x86_64` portable bundle (`printing-assistant.exe` + `p1s_printing_assistant.py` + `README.md`).
+---
+
+### Option B: Custom-Folder / Unattended PowerShell Install
+
+To specify custom drives/folders, pin a specific release tag (e.g., `-Version v0.1.0`), or run non-interactively:
+
+```powershell
+# Single-command parameterized install (no local script file needed):
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1))) `
+  -InstallDir "D:\Tools\PrintingAssistant" `
+  -DestinationDir "D:\3DPrinting\P1S_Workspace" `
+  -AddToPath -CreateShortcut -ExportOrcaPlugin -Launch -NonInteractive
+```
+
+Or download `install.ps1` first to inspect it before running:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+Invoke-WebRequest "https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1" -OutFile ".\install.ps1"
+.\install.ps1 -InstallDir "D:\Tools\PrintingAssistant" -DestinationDir "D:\3DPrinting\P1S_Workspace" -AddToPath -ExportOrcaPlugin
+```
+
+| `install.ps1` Parameter | Description |
+| :--- | :--- |
+| `-InstallDir <Path>` | Folder where `printing-assistant.exe` is installed. |
+| `-DestinationDir <Path>` | User-specified Destination Folder for presets, custom brands, calibration `.3mf` plates, plugins, and camera stills (never `%APPDATA%`). |
+| `-Version <Tag>` | Specific release tag to install (e.g., `v0.1.0`); defaults to `latest`. |
+| `-AddToPath` | Adds `-InstallDir` to your Windows User `PATH` so `printing-assistant` works from any terminal. |
+| `-ExportOrcaPlugin` | Exports the native OrcaSlicer Tab + Dock Panel extension into `<DestinationDir>\orca_plugins`. |
+| `-CreateShortcut` | Creates a **P1S Printing Assistant** shortcut on your Windows Desktop. |
+| `-FromSource` | Clones the repository and compiles `printing-assistant.exe` locally via Cargo instead of downloading the release `.zip`. |
+| `-Launch` | Launches the native desktop GUI immediately after installation finishes. |
+| `-NonInteractive` | Skips all `Read-Host` prompts (ideal for automated setup scripts). |
+
+---
+
+### Option C: Direct GitHub Release `.zip` Download via PowerShell
+
+If you prefer manual extraction without running the installer script:
+
+```powershell
+$InstallDir = "D:\Tools\PrintingAssistant"
+$DestDir    = "D:\3DPrinting\P1S_Workspace"
+New-Item -ItemType Directory -Force -Path $InstallDir, $DestDir | Out-Null
+
+Invoke-WebRequest "https://github.com/jasonperalta-code/PrintingAssistant/releases/latest/download/PrintingAssistant-Windows-x86_64.zip" `
+  -OutFile "$env:TEMP\PrintingAssistant-Windows-x86_64.zip"
+Expand-Archive -Path "$env:TEMP\PrintingAssistant-Windows-x86_64.zip" -DestinationPath $InstallDir -Force
+Get-ChildItem $InstallDir -Recurse -File | Unblock-File
+
+& "$InstallDir\printing-assistant.exe" set-destination "$DestDir"
+& "$InstallDir\printing-assistant.exe"
+```
+
+---
+
+### Option D: Build from Source on Windows (PowerShell + Rust)
+
+From a local clone of the repository:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+.\scripts\build-windows.ps1 -DestinationDir "D:\3DPrinting\P1S_Workspace" -ExportOrcaPlugin
+```
+
+*(Pass `-BuildNativeWheel` as well if `maturin` (`pip install maturin`) is installed and you also want the compiled PyO3 `.whl` extension alongside the portable `.exe`.)*
 
 ---
 
