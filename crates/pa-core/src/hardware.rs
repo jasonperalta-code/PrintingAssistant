@@ -74,38 +74,98 @@ impl P1sNozzle {
         }
     }
 
+    pub fn nozzle_variant_str(self) -> &'static str {
+        match self {
+            Self::Nozzle02Stainless => "0.2",
+            Self::Nozzle04Stainless | Self::Nozzle04Hardened => "0.4",
+            Self::Nozzle06Hardened => "0.6",
+            Self::Nozzle08Hardened => "0.8",
+        }
+    }
+
+    pub fn nozzle_type_slicer_tag(self) -> &'static str {
+        match self {
+            Self::Nozzle02Stainless | Self::Nozzle04Stainless => "stainless_steel",
+            Self::Nozzle04Hardened | Self::Nozzle06Hardened | Self::Nozzle08Hardened => {
+                "hardened_steel"
+            }
+        }
+    }
+
+    /// Maps a base filament family preset (e.g. `"Generic PETG"`, `"Bambu PETG HF"`) to the exact
+    /// shipped system preset name in Bambu Studio / OrcaSlicer for this P1S nozzle.
+    pub fn system_filament_inherit_name(self, base_preset: &str) -> String {
+        let base = base_preset.trim();
+        if base.contains('@') {
+            return base.to_string();
+        }
+        match (base, self) {
+            ("Generic PLA", Self::Nozzle02Stainless) => "Generic PLA @0.2 nozzle".into(),
+            ("Generic PETG", Self::Nozzle02Stainless) => "Generic PETG @0.2 nozzle".into(),
+            ("Generic ABS", Self::Nozzle02Stainless) => "Generic ABS @0.2 nozzle".into(),
+            ("Generic ASA", Self::Nozzle02Stainless) => "Generic ASA @0.2 nozzle".into(),
+            ("Bambu PLA Basic", Self::Nozzle02Stainless) => "Bambu PLA Basic @BBL X1C 0.2 nozzle".into(),
+            ("Bambu PLA Basic", Self::Nozzle06Hardened) => "Bambu PLA Basic @BBL X1C 0.6 nozzle".into(),
+            ("Bambu PLA Basic", Self::Nozzle08Hardened) => "Bambu PLA Basic @BBL X1C 0.8 nozzle".into(),
+            ("Bambu PLA Basic", _) => "Bambu PLA Basic @BBL X1C".into(),
+            ("Bambu PLA Silk", _) => "Bambu PLA Silk @BBL X1C".into(),
+            ("Bambu PETG HF", Self::Nozzle02Stainless) => "Bambu PETG HF @BBL X1C 0.2 nozzle".into(),
+            ("Bambu PETG HF", Self::Nozzle06Hardened) => "Bambu PETG HF @BBL X1C 0.6 nozzle".into(),
+            ("Bambu PETG HF", Self::Nozzle08Hardened) => "Bambu PETG HF @BBL X1C 0.8 nozzle".into(),
+            ("Bambu PETG HF", _) => "Bambu PETG HF @BBL X1C".into(),
+            ("Bambu ABS", Self::Nozzle02Stainless) => "Bambu ABS @BBL X1C 0.2 nozzle".into(),
+            ("Bambu ABS", Self::Nozzle06Hardened) => "Bambu ABS @BBL P1S 0.6 nozzle".into(),
+            ("Bambu ABS", Self::Nozzle08Hardened) => "Bambu ABS @BBL X1C 0.8 nozzle".into(),
+            ("Bambu ABS", _) => "Bambu ABS @BBL P1S 0.4 nozzle".into(),
+            ("Bambu ASA", Self::Nozzle02Stainless) => "Bambu ASA @BBL X1C 0.2 nozzle".into(),
+            ("Bambu ASA", _) => "Bambu ASA @BBL X1C".into(),
+            ("Bambu TPU 95A HF", _) => "Bambu TPU 95A HF @BBL X1C".into(),
+            _ => base.to_string(),
+        }
+    }
+
     pub fn base_process_inherit_name(self, layer_h: f32) -> String {
-        let d = self.diameter_mm();
-        // Match standard Bambu Studio / OrcaSlicer system profile naming conventions
+        // Match exact shipped Bambu Studio / OrcaSlicer BBL system profile names
         match self {
             Self::Nozzle02Stainless => {
                 if layer_h <= 0.085 {
-                    "0.08mm Extra Fine @BBL X1C 0.2 nozzle".to_string()
-                } else {
+                    "0.08mm High Quality @BBL X1C 0.2 nozzle".to_string()
+                } else if layer_h <= 0.11 {
                     "0.10mm Standard @BBL X1C 0.2 nozzle".to_string()
+                } else {
+                    "0.12mm Standard @BBL X1C 0.2 nozzle".to_string()
                 }
             }
             Self::Nozzle04Stainless | Self::Nozzle04Hardened => {
-                if layer_h <= 0.13 {
+                if layer_h <= 0.09 {
+                    "0.08mm Extra Fine @BBL X1C".to_string()
+                } else if layer_h <= 0.13 {
                     "0.12mm Fine @BBL X1C".to_string()
                 } else if layer_h <= 0.17 {
                     "0.16mm Optimal @BBL X1C".to_string()
                 } else if layer_h <= 0.22 {
                     "0.20mm Standard @BBL X1C".to_string()
-                } else {
+                } else if layer_h <= 0.26 {
                     "0.24mm Draft @BBL X1C".to_string()
+                } else {
+                    "0.28mm Extra Draft @BBL X1C".to_string()
                 }
             }
             Self::Nozzle06Hardened => {
-                if layer_h <= 0.25 {
+                if layer_h <= 0.20 {
+                    "0.18mm Standard @BBL X1C 0.6 nozzle".to_string()
+                } else if layer_h <= 0.26 {
                     "0.24mm Standard @BBL X1C 0.6 nozzle".to_string()
                 } else {
-                    "0.30mm Draft @BBL X1C 0.6 nozzle".to_string()
+                    "0.30mm Standard @BBL X1C 0.6 nozzle".to_string()
                 }
             }
             Self::Nozzle08Hardened => {
-                let _ = d;
-                "0.40mm Standard @BBL X1C 0.8 nozzle".to_string()
+                if layer_h <= 0.28 {
+                    "0.24mm Standard @BBL X1C 0.8 nozzle".to_string()
+                } else {
+                    "0.32mm Standard @BBL X1C 0.8 nozzle".to_string()
+                }
             }
         }
     }

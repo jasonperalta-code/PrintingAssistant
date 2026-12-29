@@ -351,3 +351,243 @@ fn occasional_still_camera_evaluator_detects_center_tearing_vs_smooth_plate() {
         Some(DefectSymptom::TopLayerTearingRipplingPillowing)
     );
 }
+
+#[test]
+fn embeds_full_print_and_filament_profiles_inside_multi_slot_3mf() {
+    use pa_core::{
+        Mat3, ThreeMfExportOptions, find_brand_by_id_or_query, write_optimized_3mf_with_options,
+    };
+    use std::io::Read;
+    use zip::ZipArchive;
+
+    // Create a 4-AMS-slot Bambu Studio style .3mf and verify patching embeds print settings + 4-slot filament profile
+    // WITH `different_settings_to_system` [process, fil1..4, printer], `inherits_group`, and standalone JSON copies!
+    let src_3mf = std::env::temp_dir().join("pa_multislot_src.3mf");
+    let out_3mf = std::env::temp_dir().join("pa_multislot_embedded.3mf");
+
+    {
+        let f = fs::File::create(&src_3mf).unwrap();
+        let mut zip = ZipWriter::new(f);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+        let model_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="1" name="PartA" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0"/>
+          <vertex x="30" y="0" z="0"/>
+          <vertex x="0" y="30" z="0"/>
+          <vertex x="0" y="0" z="15"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="2" v3="1"/>
+          <triangle v1="0" v2="1" v3="3"/>
+          <triangle v1="1" v2="2" v3="3"/>
+          <triangle v1="2" v2="0" v3="3"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build>
+    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 50 60 0" printable="1"/>
+  </build>
+</model>"#;
+        zip.start_file("3D/3dmodel.model", opts).unwrap();
+        zip.write_all(model_xml.as_bytes()).unwrap();
+
+        let existing_cfg = r#"{
+  "filament_settings_id": ["Generic PLA", "Generic PLA", "Generic PLA", "Generic PLA"],
+  "different_settings_to_system": ["seam_position", "", "", "", "", ""]
+}"#;
+        zip.start_file("Metadata/project_settings.config", opts)
+            .unwrap();
+        zip.write_all(existing_cfg.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    let proj = load_3mf_file(&src_3mf).unwrap();
+    let req = OptimizationRequest {
+        nozzle: P1sNozzle::Nozzle04Hardened,
+        build_plate: BuildPlate::TexturedPei,
+        brand_spec: find_brand_by_id_or_query("creality-ender-petg").unwrap(),
+        feed_route: FeedRoute::CrealityDryerToAms,
+        intent: PrintIntent::Balanced,
+        layer_height_override_mm: Some(0.20),
+    };
+    let rep = run_full_optimization(&proj.mesh, &req);
+
+    let export_opts = ThreeMfExportOptions {
+        source_path: Some(&src_3mf),
+        modify_orientation: false,
+        rotation: Mat3::IDENTITY,
+        parts: Some(&proj.parts),
+        include_process_settings: true,
+        include_filament_profile: true,
+        report: Some(&rep),
+    };
+    write_optimized_3mf_with_options(&out_3mf, &proj.mesh, &export_opts).unwrap();
+
+    // Inspect ZIP entries directly
+    let bytes = fs::read(&out_3mf).unwrap();
+    let mut z = ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+
+    let mut xml_str = String::new();
+    z.by_name("3D/3dmodel.model")
+        .unwrap()
+        .read_to_string(&mut xml_str)
+        .unwrap();
+    assert!(xml_str.contains("BambuStudio:3mfVersion"));
+    // Because modify_orientation == false, original item transform (50 60 0) is preserved untouched!
+    assert!(xml_str.contains("1 0 0 0 1 0 0 0 1 50 60 0"));
+
+    // Standalone JSON profiles are also embedded inside Metadata/
+    assert!(z.by_name("Metadata/PrintingAssistant_Print_Settings.json").is_ok());
+    assert!(z.by_name("Metadata/PrintingAssistant_Filament_Profile.json").is_ok());
+
+    let mut cfg_raw = String::new();
+    z.by_name("Metadata/project_settings.config")
+        .unwrap()
+        .read_to_string(&mut cfg_raw)
+        .unwrap();
+    let cfg: serde_json::Value = serde_json::from_str(&cfg_raw).unwrap();
+
+    assert_eq!(cfg["printer_settings_id"], "Bambu Lab P1S 0.4 nozzle");
+    assert_eq!(cfg["print_settings_id"], "0.20mm Standard @BBL X1C");
+    // All 4 AMS filament slots preserved with length 4!
+    assert_eq!(cfg["filament_settings_id"].as_array().unwrap().len(), 4);
+    assert_eq!(cfg["nozzle_temperature"].as_array().unwrap().len(), 4);
+    // different_settings_to_system has 1 (process) + 4 (filaments) + 1 (printer) = 6 entries!
+    let diffs = cfg["different_settings_to_system"].as_array().unwrap();
+    assert_eq!(diffs.len(), 6);
+    assert!(diffs[0].as_str().unwrap().contains("top_surface_speed"));
+    assert!(diffs[0].as_str().unwrap().contains("seam_position"));
+    assert!(diffs[1].as_str().unwrap().contains("nozzle_temperature"));
+    assert!(diffs[1].as_str().unwrap().contains("filament_max_volumetric_speed"));
+
+    let _ = fs::remove_file(&src_3mf);
+    let _ = fs::remove_file(&out_3mf);
+}
+
+#[test]
+fn multipart_3mf_plate_preserves_layout_or_rotates_each_part_on_bed() {
+    use pa_core::{Mat3, ThreeMfExportOptions, write_optimized_3mf_with_options};
+
+    let src_3mf = std::env::temp_dir().join("pa_4part_plate_src.3mf");
+    let out_3mf = std::env::temp_dir().join("pa_4part_plate_rot.3mf");
+
+    {
+        let f = fs::File::create(&src_3mf).unwrap();
+        let mut zip = ZipWriter::new(f);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+        let model_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="1" name="Block" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0"/>
+          <vertex x="20" y="0" z="0"/>
+          <vertex x="20" y="10" z="0"/>
+          <vertex x="0" y="10" z="0"/>
+          <vertex x="0" y="0" z="30"/>
+          <vertex x="20" y="0" z="30"/>
+          <vertex x="20" y="10" z="30"/>
+          <vertex x="0" y="10" z="30"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="3" v3="2"/>
+          <triangle v1="4" v2="5" v3="6"/><triangle v1="4" v2="6" v3="7"/>
+          <triangle v1="0" v2="1" v3="5"/><triangle v1="0" v2="5" v3="4"/>
+          <triangle v1="2" v2="3" v3="7"/><triangle v1="2" v2="7" v3="6"/>
+          <triangle v1="1" v2="2" v3="6"/><triangle v1="1" v2="6" v3="5"/>
+          <triangle v1="3" v2="0" v3="4"/><triangle v1="3" v2="4" v3="7"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build>
+    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 30 40 0" printable="1"/>
+    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 180 40 0" printable="1"/>
+    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 30 190 0" printable="1"/>
+    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 180 190 0" printable="1"/>
+  </build>
+</model>"#;
+        zip.start_file("3D/3dmodel.model", opts).unwrap();
+        zip.write_all(model_xml.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    let proj = load_3mf_file(&src_3mf).unwrap();
+    assert_eq!(proj.parts.len(), 4);
+
+    // Rotate 90 deg around X: every one of the 4 separate parts must land flush on Z = 0 (not lifted to Z = 150 mm!)
+    let rot_90x = Mat3::from_euler_deg(90.0, 0.0, 0.0);
+    let opts = ThreeMfExportOptions {
+        source_path: Some(&src_3mf),
+        modify_orientation: true,
+        rotation: rot_90x,
+        parts: Some(&proj.parts),
+        include_process_settings: false,
+        include_filament_profile: false,
+        report: None,
+    };
+    write_optimized_3mf_with_options(&out_3mf, &proj.mesh, &opts).unwrap();
+
+    let reloaded = load_3mf_file(&out_3mf).unwrap();
+    assert_eq!(reloaded.parts.len(), 4);
+    for p in &reloaded.parts {
+        let bb = p.mesh.aabb();
+        assert!(
+            bb.min.z.abs() < 0.05,
+            "Expected part {} to sit flush on Z=0, got min.z={}",
+            p.name,
+            bb.min.z
+        );
+    }
+
+    let _ = fs::remove_file(&src_3mf);
+    let _ = fs::remove_file(&out_3mf);
+}
+
+#[test]
+fn standalone_tuning_and_profile_exports_work_without_any_3d_model() {
+    use pa_core::{
+        UserTuningOverrides, export_standalone_filament_preset_file,
+        export_standalone_process_preset_file, find_brand_by_id_or_query,
+        run_standalone_profile_tuning,
+    };
+
+    let req = OptimizationRequest {
+        nozzle: P1sNozzle::Nozzle04Hardened,
+        build_plate: BuildPlate::TexturedPei,
+        brand_spec: find_brand_by_id_or_query("creality-ender-petg").unwrap(),
+        feed_route: FeedRoute::CrealityDryerToAms,
+        intent: PrintIntent::Balanced,
+        layer_height_override_mm: Some(0.20),
+    };
+    let mut rep = run_standalone_profile_tuning(&req);
+    let mut ov = UserTuningOverrides::default();
+    ov.nozzle_temp_c = Some(248);
+    ov.wall_loops = Some(4);
+    rep.apply_user_tuning(&ov);
+
+    let fil_path = std::env::temp_dir().join("pa_standalone_fil.json");
+    let proc_path = std::env::temp_dir().join("pa_standalone_proc.json");
+    export_standalone_filament_preset_file(&rep, &fil_path).unwrap();
+    export_standalone_process_preset_file(&rep, &proc_path).unwrap();
+
+    let fil_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&fil_path).unwrap()).unwrap();
+    let proc_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&proc_path).unwrap()).unwrap();
+
+    assert_eq!(fil_json["nozzle_temperature"][0], "248");
+    assert_eq!(proc_json["wall_loops"], "4");
+
+    let _ = fs::remove_file(&fil_path);
+    let _ = fs::remove_file(&proc_path);
+}
+

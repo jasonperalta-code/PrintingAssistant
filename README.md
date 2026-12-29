@@ -291,18 +291,24 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 
 ## Desktop GUI Walkthrough
 
-- **Launch**: Double-click `printing-assistant.exe`, or drag-and-drop any `.3mf` or `.stl` file directly onto `printing-assistant.exe` in Windows Explorer (or onto the open window).
-- **Header Bar**: Pick your **Destination Folder** (`Choose Folder...`), click **Load Demo Bracket** to test-drive immediately, or click **Open .3MF / .STL**.
-- **Left Sidebar**: Select **Filament Brand & Line** (or expand *Customize / Paste Brand Spool Specs* to paste a store listing or edit datasheet values), **P1S Nozzle**, **Build Plate**, **AMS / Creality Dryer Route**, **Print Intent**, and optional **Layer Height**.
-- **Interactive 3D P1S Viewport**: Left-drag to orbit, scroll to zoom, inspect red `>45°` overhang highlighting and the front-left `18 × 28 mm` AMS cutter keep-out zone, and toggle **Compare Imported (0°)**.
-- **7 Workflow Tabs**:
-  1. *Orientation & Angle* — Click any ranked orientation or tilted printing angle to preview live.
-  2. *Brand & Print Settings* — Complete process, support interface, thermal/fan presets, AMS zero-scar tips, and engineering rationales.
-  3. *P1S + AMS + Dryer* — Color-coded hardware safety interlocks and Creality Dryer schedule.
-  4. *High-Yield Calibration Suite* — Generate `.3mf` coupons and record real-world empirical data points.
-  5. *Occasional Camera Check* — Single-still P1S LAN capture, saved photo inspection, and milestone timer.
-  6. *Defect Troubleshooter* — Root-cause cards with 1-click preset remediation.
-  7. *Destination & Slicer Sync* — Export Bambu/Orca presets, export the native OrcaSlicer plugin, or copy the G-code post-processing hook.
+The GUI is organized into **4 dedicated, separated top-level workspaces** so model/3MF mutations, standalone profile tuning, calibration coupons, and camera diagnostics never crowd each other:
+
+- **1. `Model & .3MF Builder` (Model Inspection & Dedicated `.3MF File Modifiers` Section)**:
+  - **Artifact-Free GPU 3D Bambu Textured PEI Viewport**: Raw `egui::Mesh` indexed triangle rendering with studio two-light pearl CAD shading, `16/32 mm` PEI grid, front-left `18 × 28 mm` AMS cutter keep-out zone, `Iso / Top / Front / Right / Fit` presets, left-drag orbit, right-drag pan, scroll zoom, and toggleable red `>45°` overhang highlighting.
+  - **Multi-Part `.3MF` Plate Intelligence**: Automatically preserves pre-arranged multi-object plates (or rotates each part in place onto `Z = 0` when orientation modification is toggled on).
+  - **Dedicated `.3MF File Modifiers & Export` Section**: Independently toggle:
+    1. *Modify Geometry Orientation / Printing Angle in `.3MF`*
+    2. *Embed Optimized Print Settings (Process Profile) in `.3MF`* (`Metadata/project_settings.config` with `different_settings_to_system` + `Metadata/PrintingAssistant_Print_Settings.json`)
+    3. *Embed Tuned Filament Profile in `.3MF`* (`different_settings_to_system` across all AMS filament slots + `Metadata/PrintingAssistant_Filament_Profile.json`)
+    4. *Target Build Plate* + 1-click **Save Optimized `.3MF`** / **Open in Bambu Studio** / **Open in OrcaSlicer** + standalone `.json` quick-exports.
+- **2. `Tuning & Standalone Profiles` (Model-Independent Filament & Print Settings)**:
+  - Works immediately **even with zero 3D model loaded** (or optionally coupled with a loaded model's geometry rules).
+  - Interactive tuning cards for **Filament Profile** (temps, flow, PA `K`, MVS, fan curve, P1S Aux `0%`, Creality Dryer plan) and **Print Settings** (walls, shells, `monotonic` top pattern, infill, speeds, clean-snap supports, brim).
+  - **Standalone Export Buttons**: `Save Filament Profile As (.json)...`, `Save Print Settings As (.json)...`, or 1-click export to your Bambu Studio / OrcaSlicer destination folders.
+- **3. `Calibration Suite` (Dedicated Separate Top-Level Tab)**:
+  - Generates minimal-filament High-Yield `.3MF` calibration plates (with embedded Print & Filament profiles) without replacing your loaded model in Tab 1, alongside the closed-loop empirical observation recorder.
+- **4. `Camera & Diagnostics`**:
+  - Occasional single-still P1S LAN camera evaluator (`0` video stream overhead), interactive Defect Troubleshooter with 1-click tuning remediation, Creality Dryer protocol, G-code safety hook, and Native OrcaSlicer Plugin exporter.
 
 ---
 
@@ -312,20 +318,24 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 # 1. Set your persistent user-specified destination folder (never AppData):
 printing-assistant.exe set-destination "D:\3DPrinting\P1S_Assistant"
 
-# 2. List all built-in and custom calibrated filament brands:
-printing-assistant.exe list-brands
+# 2. Export standalone Filament Profile & Print Settings (.json) WITHOUT needing any 3D model:
+printing-assistant.exe export-profiles --brand creality-ender-petg --nozzle 0.4h `
+  --filament-out "D:\3DPrinting\Creality_Ender_PETG_P1S.json" `
+  --process-out "D:\3DPrinting\P1S_0.20mm_CleanSnap_PrintSettings.json" `
+  --export-bambu --export-orca
 
-# 3. Optimize a model for Creality Ender PETG at 0.24mm layer height, write .3mf & Bambu presets, and open in Bambu Studio:
+# 3. Optimize a model, embed BOTH Print Settings & Filament Profile inside the .3mf, and open in Bambu Studio
+#    (pass `--keep-orientation` to keep an existing multi-part plate layout untouched while embedding settings):
 printing-assistant.exe optimize plate.3mf -o "D:\3DPrinting\plate_p1s.3mf" `
   --nozzle 0.4s --brand creality-ender-petg --layer-height 0.24 --feed dryer-to-ams `
-  --export-bambu --open-bambu
+  --keep-orientation --export-bambu --open-bambu
 
 # 4. Auto-parse a pasted store listing / spool sticker and save it to your custom brand catalog:
 printing-assistant.exe optimize hanger.stl `
   --spec-text "Creality Ender PETG 3D Printer Filament 1.75mm 1KG, 210-250C, Bed 70-80C, 1.23" `
   --save-brand
 
-# 5. Generate the High-Yield Master Calibration Plate (.3mf):
+# 5. Generate the High-Yield Master Calibration Plate (.3mf with embedded profiles):
 printing-assistant.exe calibrate-generate --coupon master --brand creality-ender-petg --nozzle 0.4s
 
 # 6. Record empirical test observations from the printed coupon to update brand parameters:

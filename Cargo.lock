@@ -2271,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "pa-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "image",
@@ -2285,7 +2285,7 @@ dependencies = [
 
 [[package]]
 name = "pa-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pa-core",
  "pyo3",
@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "printing-assistant"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",

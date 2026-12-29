@@ -1,5 +1,4 @@
 use crate::brand_specs::{FilamentBrandSpec, save_custom_brand_spec_in};
-use crate::io_3mf::write_optimized_3mf;
 use crate::mesh::{Mat3, TriangleMesh};
 use crate::optimizer::{OptimizationRequest, run_full_optimization};
 use crate::workspace::WorkspaceSettings;
@@ -177,9 +176,17 @@ pub fn generate_calibration_coupon_3mf(
         req.brand_spec.id
     );
     let output_3mf_path = cal_dir.join(out_name);
-    let overrides = rep.to_slicer_project_overrides();
+    let export_opts = crate::io_3mf::ThreeMfExportOptions {
+        source_path: None,
+        modify_orientation: true,
+        rotation: Mat3::IDENTITY,
+        parts: None,
+        include_process_settings: true,
+        include_filament_profile: true,
+        report: Some(&rep),
+    };
     // Keep coupon in its exact engineered upright Z orientation (`Mat3::IDENTITY`)
-    write_optimized_3mf(&output_3mf_path, None, &mesh, Mat3::IDENTITY, &overrides)?;
+    crate::io_3mf::write_optimized_3mf_with_options(&output_3mf_path, &mesh, &export_opts)?;
 
     Ok(GeneratedCalibrationCoupon {
         kind,

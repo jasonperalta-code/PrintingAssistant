@@ -37,7 +37,10 @@ pub use diagnostics::{
 pub use hardware::{
     BuildPlate, CrealityDryerPlan, FeedRoute, FilamentType, P1sNozzle, PrintIntent,
 };
-pub use io_3mf::{LoadedProject, ProjectFormat, load_3mf_file, load_project, write_optimized_3mf};
+pub use io_3mf::{
+    LoadedBuildPart, LoadedProject, ProjectFormat, ThreeMfExportOptions, load_3mf_file,
+    load_project, write_optimized_3mf, write_optimized_3mf_with_options,
+};
 pub use io_stl::{load_stl_file, write_binary_stl};
 pub use mesh::{
     Aabb, Affine3mf, Mat3, MeshAnalysis, P1S_BED_X, P1S_BED_Y, P1S_BED_Z, P1S_CUTTER_EXCLUSION_X,
@@ -46,13 +49,17 @@ pub use mesh::{
 pub use optimizer::{
     AlertSeverity, AmsDissimilarInterfaceOption, ChecklistItem, FilamentPresetOptimization,
     OptimizationReport, OptimizationRequest, ProcessPresetOptimization, SettingRationale,
-    run_full_optimization,
+    UserTuningOverrides, run_full_optimization, run_standalone_profile_tuning,
 };
 pub use orientation::{OrientationCandidate, optimize_orientation};
 pub use slicer_integration::{
     ExportedPresetFiles, GcodePostProcessResult, SlicerInstallation, SlicerTarget,
-    build_filament_preset_json, build_process_preset_json, discover_slicer, discover_slicer_in,
-    export_presets_to_slicer, launch_in_slicer, post_process_gcode, resolve_orca_plugins_dir,
+    build_filament_preset_json, build_process_preset_json, default_filament_preset_filename,
+    default_process_preset_filename, discover_slicer, discover_slicer_in,
+    export_filament_preset_to_destination, export_presets_to_slicer,
+    export_process_preset_to_destination, export_standalone_filament_preset_file,
+    export_standalone_process_preset_file, launch_in_slicer, post_process_gcode,
+    resolve_orca_plugins_dir,
 };
 pub use workspace::{WorkspaceSettings, default_portable_destination_dir};
 

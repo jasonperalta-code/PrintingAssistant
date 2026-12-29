@@ -279,6 +279,98 @@ fn sanitize_filename(name: &str) -> String {
         .collect()
 }
 
+pub fn default_process_preset_filename(report: &OptimizationReport) -> String {
+    format!("{}.json", sanitize_filename(&report.process.preset_name))
+}
+
+pub fn default_filament_preset_filename(report: &OptimizationReport) -> String {
+    format!(
+        "{}.json",
+        sanitize_filename(&report.filament_preset.preset_name)
+    )
+}
+
+/// Writes a standalone Bambu Studio / OrcaSlicer Print Settings (Process) `.json` file to any chosen path.
+pub fn export_standalone_process_preset_file(
+    report: &OptimizationReport,
+    output_json_path: &Path,
+) -> Result<PathBuf> {
+    if let Some(parent) = output_json_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let proc_json = serde_json::to_string_pretty(&build_process_preset_json(report))?;
+    fs::write(output_json_path, proc_json)?;
+
+    // Also write `.info` sidecar next to it if placed inside a slicer `process` folder
+    if output_json_path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .map(|n| n.eq_ignore_ascii_case("process"))
+        .unwrap_or(false)
+    {
+        let sidecar = output_json_path.with_extension("info");
+        let _ = fs::write(
+            sidecar,
+            "sync_info = \nuser_id = \nsetting_id = \nbase_id = \nupdated_time = 0\n",
+        );
+    }
+    Ok(output_json_path.to_path_buf())
+}
+
+/// Writes a standalone Bambu Studio / OrcaSlicer Filament Profile `.json` file to any chosen path.
+pub fn export_standalone_filament_preset_file(
+    report: &OptimizationReport,
+    output_json_path: &Path,
+) -> Result<PathBuf> {
+    if let Some(parent) = output_json_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let fil_json = serde_json::to_string_pretty(&build_filament_preset_json(report))?;
+    fs::write(output_json_path, fil_json)?;
+
+    if output_json_path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .map(|n| n.eq_ignore_ascii_case("filament"))
+        .unwrap_or(false)
+    {
+        let sidecar = output_json_path.with_extension("info");
+        let _ = fs::write(
+            sidecar,
+            "sync_info = \nuser_id = \nsetting_id = \nbase_id = \nupdated_time = 0\n",
+        );
+    }
+    Ok(output_json_path.to_path_buf())
+}
+
+/// Exports ONLY the standalone Print Settings (Process) preset into `<Destination>/presets/<Slicer>/process/`.
+pub fn export_process_preset_to_destination(
+    report: &OptimizationReport,
+    target: SlicerTarget,
+    override_root: Option<&Path>,
+) -> Result<PathBuf> {
+    let base_dir = discover_slicer_in(target, override_root).data_dir;
+    let proc_dir = base_dir.join("process");
+    fs::create_dir_all(&proc_dir)?;
+    let out_path = proc_dir.join(default_process_preset_filename(report));
+    export_standalone_process_preset_file(report, &out_path)
+}
+
+/// Exports ONLY the standalone Filament Profile preset into `<Destination>/presets/<Slicer>/filament/`.
+pub fn export_filament_preset_to_destination(
+    report: &OptimizationReport,
+    target: SlicerTarget,
+    override_root: Option<&Path>,
+) -> Result<PathBuf> {
+    let base_dir = discover_slicer_in(target, override_root).data_dir;
+    let fil_dir = base_dir.join("filament");
+    fs::create_dir_all(&fil_dir)?;
+    let out_path = fil_dir.join(default_filament_preset_filename(report));
+    export_standalone_filament_preset_file(report, &out_path)
+}
+
 /// Exports the optimized process + filament user presets into the user-specified destination folder
 /// (`override_root`, or the saved user destination folder in `WorkspaceSettings` — never `%APPDATA%`).
 pub fn export_presets_to_slicer(
@@ -291,8 +383,8 @@ pub fn export_presets_to_slicer(
     let proc_json = serde_json::to_string_pretty(&build_process_preset_json(report))?;
     let fil_json = serde_json::to_string_pretty(&build_filament_preset_json(report))?;
 
-    let proc_fname = format!("{}.json", sanitize_filename(&report.process.preset_name));
-    let fil_fname = format!("{}.json", sanitize_filename(&report.filament_preset.preset_name));
+    let proc_fname = default_process_preset_filename(report);
+    let fil_fname = default_filament_preset_filename(report);
 
     let sidecar_info = "sync_info = \nuser_id = \nsetting_id = \nbase_id = \nupdated_time = 0\n";
 
@@ -307,7 +399,10 @@ pub fn export_presets_to_slicer(
 
         let p_path = proc_dir.join(&proc_fname);
         fs::write(&p_path, &proc_json)?;
-        let p_info = proc_dir.join(format!("{}.info", sanitize_filename(&report.process.preset_name)));
+        let p_info = proc_dir.join(format!(
+            "{}.info",
+            sanitize_filename(&report.process.preset_name)
+        ));
         let _ = fs::write(p_info, sidecar_info);
         process_json_paths.push(p_path);
 

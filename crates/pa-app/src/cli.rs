@@ -3,13 +3,15 @@ use clap::{Parser, Subcommand, ValueEnum};
 use pa_core::{
     AlertSeverity, BuildPlate, CalibrationCouponKind, CornerPaObservation, DefectSymptom,
     EmpiricalTestObservation, FeedRoute, FilamentBrandSpec, FilamentType, OptimizationRequest,
-    P1sNozzle, PrintIntent, SlicerTarget, SupportSnapObservation, TopSurfaceObservation,
-    WorkspaceSettings, capture_and_evaluate_p1s_still, default_brand_for_material, diagnose_defect,
-    evaluate_still_image_file, export_presets_to_slicer, find_brand_by_id_or_query_in,
+    P1sNozzle, PrintIntent, SlicerTarget, SupportSnapObservation, ThreeMfExportOptions,
+    TopSurfaceObservation, WorkspaceSettings, capture_and_evaluate_p1s_still,
+    default_brand_for_material, diagnose_defect, evaluate_still_image_file,
+    export_presets_to_slicer, export_standalone_filament_preset_file,
+    export_standalone_process_preset_file, find_brand_by_id_or_query_in,
     generate_calibration_coupon_3mf, launch_in_slicer, load_full_brand_catalog_in, load_project,
     parse_brand_spec_from_listing_text, post_process_gcode, record_and_apply_calibration_point,
-    recommended_brand_calibration_sequence, run_full_optimization, save_custom_brand_spec_in,
-    write_optimized_3mf,
+    recommended_brand_calibration_sequence, run_full_optimization, run_standalone_profile_tuning,
+    save_custom_brand_spec_in, write_optimized_3mf_with_options,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -298,6 +300,15 @@ pub enum Commands {
         /// Optimization goal
         #[arg(short, long, value_enum, default_value = "balanced")]
         intent: CliIntent,
+        /// Preserve imported build-plate orientation/layout inside .3mf (only embed print & filament settings)
+        #[arg(long)]
+        keep_orientation: bool,
+        /// Write standalone Filament Profile JSON to a specific file path
+        #[arg(long)]
+        filament_out: Option<PathBuf>,
+        /// Write standalone Print Settings (Process) JSON to a specific file path
+        #[arg(long)]
+        process_out: Option<PathBuf>,
         /// Export optimized process & filament presets for Bambu Studio into your destination folder
         #[arg(long)]
         export_bambu: bool,
@@ -316,6 +327,51 @@ pub enum Commands {
         /// Output machine-readable JSON report
         #[arg(long)]
         json: bool,
+    },
+    /// Tune and export standalone Filament Profiles & Print Settings without loading any 3D model
+    ExportProfiles {
+        /// Installed Bambu Lab P1S nozzle
+        #[arg(short, long, value_enum, default_value = "0.4")]
+        nozzle: CliNozzle,
+        /// Brand profile ID or query (e.g. `creality-ender-petg`, `bambu-petg-hf`, `esun-pla-plus`)
+        #[arg(short, long)]
+        brand: Option<String>,
+        /// Paste raw Amazon/store listing title or spool sticker specs
+        #[arg(long)]
+        spec_text: Option<String>,
+        /// Path to a custom brand specification JSON file
+        #[arg(long)]
+        brand_json: Option<PathBuf>,
+        /// Save parsed `--spec-text` or `--brand-json` into your destination folder's brand catalog
+        #[arg(long)]
+        save_brand: bool,
+        /// Generic filament family fallback
+        #[arg(short, long, value_enum)]
+        filament: Option<CliFilament>,
+        /// Optional explicit layer height override in mm (e.g. `0.24`, `0.20`, `0.16`)
+        #[arg(long)]
+        layer_height: Option<f32>,
+        /// P1S Build Plate surface
+        #[arg(short, long, value_enum, default_value = "textured-pei")]
+        plate: CliPlate,
+        /// Spool feeding path (AMS vs Creality Filament Dryer)
+        #[arg(long, value_enum, default_value = "ams")]
+        feed: CliFeed,
+        /// Optimization goal
+        #[arg(short, long, value_enum, default_value = "balanced")]
+        intent: CliIntent,
+        /// Write standalone Filament Profile JSON to a specific file path
+        #[arg(long)]
+        filament_out: Option<PathBuf>,
+        /// Write standalone Print Settings (Process) JSON to a specific file path
+        #[arg(long)]
+        process_out: Option<PathBuf>,
+        /// Export standalone presets into Bambu Studio folder inside your destination directory
+        #[arg(long)]
+        export_bambu: bool,
+        /// Export standalone presets into OrcaSlicer folder inside your destination directory
+        #[arg(long)]
+        export_orca: bool,
     },
     /// Generate High-Yield, minimal-filament P1S Calibration Suite `.3mf` test coupons
     CalibrateGenerate {
@@ -514,6 +570,9 @@ pub fn run_cli_command(cmd: Commands, global_dest_dir: Option<&Path>) -> Result<
             plate,
             feed,
             intent,
+            keep_orientation,
+            filament_out,
+            process_out,
             export_bambu,
             export_orca,
             preset_dir,
@@ -550,24 +609,39 @@ pub fn run_cli_command(cmd: Commands, global_dest_dir: Option<&Path>) -> Result<
                         .file_stem()
                         .and_then(|s| s.to_str())
                         .unwrap_or("model");
-                    ws.destination_dir.join(format!("{}_P1S_optimized.3mf", stem))
+                    ws.destination_dir
+                        .join(format!("{}_P1S_optimized.3mf", stem))
                 });
                 if let Some(parent) = target_path.parent() {
                     let _ = fs::create_dir_all(parent);
                 }
-                let overrides = report.to_slicer_project_overrides();
-                write_optimized_3mf(
-                    &target_path,
-                    Some(&input),
-                    &project.mesh,
-                    report.best_orientation.rotation,
-                    &overrides,
-                )?;
+                let export_opts = ThreeMfExportOptions {
+                    source_path: Some(&input),
+                    modify_orientation: !keep_orientation,
+                    rotation: report.best_orientation.rotation,
+                    parts: Some(&project.parts),
+                    include_process_settings: true,
+                    include_filament_profile: true,
+                    report: Some(&report),
+                };
+                write_optimized_3mf_with_options(&target_path, &project.mesh, &export_opts)?;
                 Some(target_path)
             } else {
                 None
             };
 
+            if let Some(ref f_out) = filament_out {
+                let saved = export_standalone_filament_preset_file(&report, f_out)?;
+                if !json {
+                    println!("Exported standalone Filament Profile -> {}", saved.display());
+                }
+            }
+            if let Some(ref p_out) = process_out {
+                let saved = export_standalone_process_preset_file(&report, p_out)?;
+                if !json {
+                    println!("Exported standalone Print Settings -> {}", saved.display());
+                }
+            }
             if export_bambu {
                 let exported = export_presets_to_slicer(
                     &report,
@@ -624,6 +698,69 @@ pub fn run_cli_command(cmd: Commands, global_dest_dir: Option<&Path>) -> Result<
                 }
             }
 
+            Ok(None)
+        }
+        Commands::ExportProfiles {
+            nozzle,
+            brand,
+            spec_text,
+            brand_json,
+            save_brand,
+            filament,
+            layer_height,
+            plate,
+            feed,
+            intent,
+            filament_out,
+            process_out,
+            export_bambu,
+            export_orca,
+        } => {
+            let brand_spec = resolve_cli_brand_spec(
+                brand.as_deref(),
+                spec_text.as_deref(),
+                brand_json.as_deref(),
+                filament,
+                save_brand,
+                global_dest_dir,
+            )?;
+            let req = OptimizationRequest {
+                nozzle: nozzle.into(),
+                build_plate: plate.into(),
+                brand_spec,
+                feed_route: feed.into(),
+                intent: intent.into(),
+                layer_height_override_mm: layer_height,
+            };
+            let report = run_standalone_profile_tuning(&req);
+
+            let mut any_written = false;
+            if let Some(ref f_out) = filament_out {
+                let saved = export_standalone_filament_preset_file(&report, f_out)?;
+                println!("Exported standalone Filament Profile -> {}", saved.display());
+                any_written = true;
+            }
+            if let Some(ref p_out) = process_out {
+                let saved = export_standalone_process_preset_file(&report, p_out)?;
+                println!("Exported standalone Print Settings -> {}", saved.display());
+                any_written = true;
+            }
+            if export_bambu || (!any_written && !export_orca) {
+                let exported =
+                    export_presets_to_slicer(&report, SlicerTarget::BambuStudio, global_dest_dir)?;
+                println!(
+                    "Exported Bambu Studio Filament & Print Settings -> {:?} + {:?}",
+                    exported.filament_json_paths, exported.process_json_paths
+                );
+            }
+            if export_orca {
+                let exported =
+                    export_presets_to_slicer(&report, SlicerTarget::OrcaSlicer, global_dest_dir)?;
+                println!(
+                    "Exported OrcaSlicer Filament & Print Settings -> {:?} + {:?}",
+                    exported.filament_json_paths, exported.process_json_paths
+                );
+            }
             Ok(None)
         }
         Commands::CalibrateGenerate {

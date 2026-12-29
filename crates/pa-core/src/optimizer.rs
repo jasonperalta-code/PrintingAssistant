@@ -200,251 +200,607 @@ pub struct OptimizationReport {
     pub rationales: Vec<SettingRationale>,
 }
 
+/// Optional manual user fine-tuning overrides applied in the Standalone Tuning & Profiles workspace.
+/// Works independently of any 3D model and propagates into both standalone preset exports and `.3mf` files.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UserTuningOverrides {
+    pub nozzle_temp_initial_c: Option<u32>,
+    pub nozzle_temp_c: Option<u32>,
+    pub bed_temp_initial_c: Option<u32>,
+    pub bed_temp_c: Option<u32>,
+    pub flow_ratio: Option<f32>,
+    pub pressure_advance: Option<f32>,
+    pub max_volumetric_speed_mm3s: Option<f32>,
+    pub fan_min_percent: Option<u32>,
+    pub fan_max_percent: Option<u32>,
+    pub overhang_fan_percent: Option<u32>,
+    pub p1s_aux_fan_percent: Option<u32>,
+    pub wall_loops: Option<u32>,
+    pub top_shell_layers: Option<u32>,
+    pub bottom_shell_layers: Option<u32>,
+    pub sparse_infill_density_percent: Option<u32>,
+    pub sparse_infill_pattern: Option<String>,
+    pub top_surface_pattern: Option<String>,
+    pub top_surface_speed_mms: Option<u32>,
+    pub outer_wall_speed_mms: Option<u32>,
+    pub inner_wall_speed_mms: Option<u32>,
+    pub bridge_speed_mms: Option<u32>,
+    pub enable_support: Option<bool>,
+    pub support_style: Option<String>,
+    pub support_top_z_distance_mm: Option<f32>,
+    pub brim_type: Option<String>,
+}
+
+impl UserTuningOverrides {
+    pub fn has_any(&self) -> bool {
+        self.nozzle_temp_initial_c.is_some()
+            || self.nozzle_temp_c.is_some()
+            || self.bed_temp_initial_c.is_some()
+            || self.bed_temp_c.is_some()
+            || self.flow_ratio.is_some()
+            || self.pressure_advance.is_some()
+            || self.max_volumetric_speed_mm3s.is_some()
+            || self.fan_min_percent.is_some()
+            || self.fan_max_percent.is_some()
+            || self.overhang_fan_percent.is_some()
+            || self.p1s_aux_fan_percent.is_some()
+            || self.wall_loops.is_some()
+            || self.top_shell_layers.is_some()
+            || self.bottom_shell_layers.is_some()
+            || self.sparse_infill_density_percent.is_some()
+            || self.sparse_infill_pattern.is_some()
+            || self.top_surface_pattern.is_some()
+            || self.top_surface_speed_mms.is_some()
+            || self.outer_wall_speed_mms.is_some()
+            || self.inner_wall_speed_mms.is_some()
+            || self.bridge_speed_mms.is_some()
+            || self.enable_support.is_some()
+            || self.support_style.is_some()
+            || self.support_top_z_distance_mm.is_some()
+            || self.brim_type.is_some()
+    }
+}
+
+fn merge_semicolon_keys(existing: &str, added: &[&str]) -> String {
+    let mut keys: Vec<String> = existing
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    for &k in added {
+        if !keys.iter().any(|e| e == k) {
+            keys.push(k.to_string());
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    keys.join(";")
+}
+
 impl OptimizationReport {
-    /// Produces the combined Bambu Studio / OrcaSlicer `Metadata/project_settings.config` key-value overrides.
-    pub fn to_slicer_project_overrides(&self) -> Map<String, Value> {
+    /// Applies any manual user tuning adjustments on top of the synthesized report.
+    pub fn apply_user_tuning(&mut self, ov: &UserTuningOverrides) {
+        if let Some(v) = ov.nozzle_temp_initial_c {
+            self.filament_preset.nozzle_temp_initial_c = v;
+        }
+        if let Some(v) = ov.nozzle_temp_c {
+            self.filament_preset.nozzle_temp_c = v;
+        }
+        if let Some(v) = ov.bed_temp_initial_c {
+            self.filament_preset.bed_temp_initial_c = v;
+        }
+        if let Some(v) = ov.bed_temp_c {
+            self.filament_preset.bed_temp_c = v;
+        }
+        if let Some(v) = ov.flow_ratio {
+            self.filament_preset.flow_ratio = round3(v);
+        }
+        if let Some(v) = ov.pressure_advance {
+            self.filament_preset.pressure_advance = round3(v);
+        }
+        if let Some(v) = ov.max_volumetric_speed_mm3s {
+            self.filament_preset.max_volumetric_speed_mm3s = (v * 10.0).round() / 10.0;
+        }
+        if let Some(v) = ov.fan_min_percent {
+            self.filament_preset.fan_min_percent = v;
+        }
+        if let Some(v) = ov.fan_max_percent {
+            self.filament_preset.fan_max_percent = v;
+        }
+        if let Some(v) = ov.overhang_fan_percent {
+            self.filament_preset.overhang_fan_percent = v;
+        }
+        if let Some(v) = ov.p1s_aux_fan_percent {
+            self.filament_preset.p1s_aux_fan_percent = v;
+        }
+        if let Some(v) = ov.wall_loops {
+            self.process.wall_loops = v;
+        }
+        if let Some(v) = ov.top_shell_layers {
+            self.process.top_shell_layers = v;
+        }
+        if let Some(v) = ov.bottom_shell_layers {
+            self.process.bottom_shell_layers = v;
+        }
+        if let Some(v) = ov.sparse_infill_density_percent {
+            self.process.sparse_infill_density_percent = v;
+        }
+        if let Some(ref v) = ov.sparse_infill_pattern {
+            self.process.sparse_infill_pattern = v.clone();
+        }
+        if let Some(ref v) = ov.top_surface_pattern {
+            self.process.top_surface_pattern = v.clone();
+        }
+        if let Some(v) = ov.top_surface_speed_mms {
+            self.process.top_surface_speed_mms = v;
+        }
+        if let Some(v) = ov.outer_wall_speed_mms {
+            self.process.outer_wall_speed_mms = v;
+        }
+        if let Some(v) = ov.inner_wall_speed_mms {
+            self.process.inner_wall_speed_mms = v;
+        }
+        if let Some(v) = ov.bridge_speed_mms {
+            self.process.bridge_speed_mms = v;
+        }
+        if let Some(v) = ov.enable_support {
+            self.process.enable_support = v;
+        }
+        if let Some(ref v) = ov.support_style {
+            self.process.support_style = v.clone();
+        }
+        if let Some(v) = ov.support_top_z_distance_mm {
+            self.process.support_top_z_distance_mm = round2(v);
+        }
+        if let Some(ref v) = ov.brim_type {
+            self.process.brim_type = v.clone();
+            if v == "no_brim" {
+                self.process.brim_width_mm = 0.0;
+            } else if self.process.brim_width_mm < 1.0 {
+                self.process.brim_width_mm = 5.0;
+            }
+        }
+    }
+
+    /// Produces a full Bambu Studio & OrcaSlicer `Metadata/project_settings.config` dictionary,
+    /// complete with `printer_settings_id`, `print_settings_id`, `filament_settings_id`,
+    /// `inherits_group`, and `different_settings_to_system` (`[process, filament_1..N, printer]`)
+    /// so the slicer GUI retains and highlights every embedded print setting and filament parameter upon opening!
+    pub fn build_3mf_project_settings_config(
+        &self,
+        existing: Option<&Map<String, Value>>,
+        include_process: bool,
+        include_filament: bool,
+    ) -> Map<String, Value> {
         let p = &self.process;
         let f = &self.filament_preset;
-        let mut m = Map::new();
+        let mut m = existing.cloned().unwrap_or_default();
 
-        m.insert("layer_height".into(), json!(format!("{:.2}", p.layer_height_mm)));
+        let slot_count = m
+            .get("filament_settings_id")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(1)
+            .max(1);
+
+        let printer_preset = self.request.nozzle.bambu_printer_preset_name().to_string();
+        let nozzle_var = self.request.nozzle.nozzle_variant_str().to_string();
+        let nozzle_type = self.request.nozzle.nozzle_type_slicer_tag().to_string();
+
+        // Core P1S Machine identity (never modifies G-code blocks, avoiding any Modified G-code security dialog)
+        m.insert("printer_model".into(), json!("Bambu Lab P1S"));
+        m.insert("printer_variant".into(), json!(nozzle_var));
+        m.insert("printer_settings_id".into(), json!(printer_preset));
         m.insert(
-            "initial_layer_print_height".into(),
-            json!(format!("{:.2}", p.initial_layer_height_mm)),
+            "nozzle_diameter".into(),
+            json!([self.request.nozzle.nozzle_variant_str()]),
         );
-        m.insert("line_width".into(), json!(format!("{:.2}", p.line_width_mm)));
-        m.insert(
-            "initial_layer_line_width".into(),
-            json!(format!("{:.2}", p.initial_layer_line_width_mm)),
-        );
-        m.insert(
-            "outer_wall_line_width".into(),
-            json!(format!("{:.2}", p.outer_wall_line_width_mm)),
-        );
-        m.insert(
-            "inner_wall_line_width".into(),
-            json!(format!("{:.2}", p.inner_wall_line_width_mm)),
-        );
-        m.insert(
-            "top_surface_line_width".into(),
-            json!(format!("{:.2}", p.top_surface_line_width_mm)),
-        );
-        m.insert(
-            "sparse_infill_line_width".into(),
-            json!(format!("{:.2}", p.sparse_infill_line_width_mm)),
-        );
-        m.insert("wall_generator".into(), json!(p.wall_generator));
-        m.insert("wall_loops".into(), json!(p.wall_loops.to_string()));
-        m.insert("top_shell_layers".into(), json!(p.top_shell_layers.to_string()));
-        m.insert("bottom_shell_layers".into(), json!(p.bottom_shell_layers.to_string()));
-        m.insert("top_surface_pattern".into(), json!(p.top_surface_pattern));
-        m.insert(
-            "internal_solid_infill_pattern".into(),
-            json!(p.internal_solid_infill_pattern),
-        );
-        m.insert(
-            "sparse_infill_density".into(),
-            json!(format!("{}%", p.sparse_infill_density_percent)),
-        );
-        m.insert("sparse_infill_pattern".into(), json!(p.sparse_infill_pattern));
-        m.insert(
-            "initial_layer_speed".into(),
-            json!(p.initial_layer_speed_mms.to_string()),
-        );
-        m.insert(
-            "initial_layer_infill_speed".into(),
-            json!(p.initial_layer_infill_speed_mms.to_string()),
-        );
-        m.insert("outer_wall_speed".into(), json!(p.outer_wall_speed_mms.to_string()));
-        m.insert("inner_wall_speed".into(), json!(p.inner_wall_speed_mms.to_string()));
-        m.insert(
-            "sparse_infill_speed".into(),
-            json!(p.sparse_infill_speed_mms.to_string()),
-        );
-        m.insert(
-            "internal_solid_infill_speed".into(),
-            json!(p.internal_solid_infill_speed_mms.to_string()),
-        );
-        m.insert("top_surface_speed".into(), json!(p.top_surface_speed_mms.to_string()));
-        m.insert("bridge_speed".into(), json!(p.bridge_speed_mms.to_string()));
-        m.insert(
-            "internal_bridge_speed".into(),
-            json!(p.internal_bridge_speed_mms.to_string()),
-        );
-        m.insert(
-            "overhang_1_4_speed".into(),
-            json!(p.overhang_speeds_mms[0].to_string()),
-        );
-        m.insert(
-            "overhang_2_4_speed".into(),
-            json!(p.overhang_speeds_mms[1].to_string()),
-        );
-        m.insert(
-            "overhang_3_4_speed".into(),
-            json!(p.overhang_speeds_mms[2].to_string()),
-        );
-        m.insert(
-            "overhang_4_4_speed".into(),
-            json!(p.overhang_speeds_mms[3].to_string()),
-        );
-        m.insert(
-            "thick_bridges".into(),
-            json!(if p.thick_bridges { "1" } else { "0" }),
-        );
-        m.insert("bridge_flow".into(), json!(format!("{:.2}", p.bridge_flow)));
-        m.insert(
-            "default_acceleration".into(),
-            json!(p.default_acceleration_mms2.to_string()),
-        );
-        m.insert(
-            "outer_wall_acceleration".into(),
-            json!(p.outer_wall_acceleration_mms2.to_string()),
-        );
-        m.insert(
-            "enable_support".into(),
-            json!(if p.enable_support { "1" } else { "0" }),
-        );
-        m.insert("support_type".into(), json!(p.support_type));
-        m.insert("support_style".into(), json!(p.support_style));
-        m.insert(
-            "support_threshold_angle".into(),
-            json!(p.support_threshold_angle_deg.to_string()),
-        );
-        m.insert(
-            "support_top_z_distance".into(),
-            json!(format!("{:.2}", p.support_top_z_distance_mm)),
-        );
-        m.insert(
-            "support_bottom_z_distance".into(),
-            json!(format!("{:.2}", p.support_bottom_z_distance_mm)),
-        );
-        m.insert(
-            "support_interface_top_layers".into(),
-            json!(p.support_interface_top_layers.to_string()),
-        );
-        m.insert(
-            "support_interface_bottom_layers".into(),
-            json!(p.support_interface_bottom_layers.to_string()),
-        );
-        m.insert(
-            "support_interface_pattern".into(),
-            json!(p.support_interface_pattern),
-        );
-        m.insert(
-            "support_interface_spacing".into(),
-            json!(format!("{:.2}", p.support_interface_spacing_mm)),
-        );
-        m.insert(
-            "support_object_xy_distance".into(),
-            json!(format!("{:.2}", p.support_object_xy_distance_mm)),
-        );
-        m.insert(
-            "support_expansion".into(),
-            json!(format!("{:.1}", p.support_expansion_mm)),
-        );
-        m.insert(
-            "support_object_first_layer_gap".into(),
-            json!(format!("{:.2}", p.support_object_first_layer_gap_mm)),
-        );
-        m.insert(
-            "independent_support_layer_height".into(),
-            json!(if p.independent_support_layer_height { "1" } else { "0" }),
-        );
-        m.insert("brim_type".into(), json!(p.brim_type));
-        m.insert("brim_width".into(), json!(format!("{:.1}", p.brim_width_mm)));
-        m.insert(
-            "elefant_foot_compensation".into(),
-            json!(format!("{:.2}", p.elefant_foot_compensation_mm)),
-        );
+        m.insert("nozzle_type".into(), json!(nozzle_type));
         m.insert(
             "curr_bed_type".into(),
             json!(self.request.build_plate.slicer_curr_bed_type()),
         );
+        let printer_diff_keys: &[&str] = &["curr_bed_type", "nozzle_type"];
 
-        // Filament array fields
-        m.insert(
-            "filament_density".into(),
-            json!([format!("{:.2}", f.density_g_cm3)]),
-        );
-        m.insert(
-            "nozzle_temperature_initial_layer".into(),
-            json!([f.nozzle_temp_initial_c.to_string()]),
-        );
-        m.insert("nozzle_temperature".into(), json!([f.nozzle_temp_c.to_string()]));
-        m.insert(
-            "textured_plate_temp_initial_layer".into(),
-            json!([f.bed_temp_initial_c.to_string()]),
-        );
-        m.insert("textured_plate_temp".into(), json!([f.bed_temp_c.to_string()]));
-        m.insert(
-            "hot_plate_temp_initial_layer".into(),
-            json!([f.bed_temp_initial_c.to_string()]),
-        );
-        m.insert("hot_plate_temp".into(), json!([f.bed_temp_c.to_string()]));
-        m.insert(
-            "eng_plate_temp_initial_layer".into(),
-            json!([f.bed_temp_initial_c.to_string()]),
-        );
-        m.insert("eng_plate_temp".into(), json!([f.bed_temp_c.to_string()]));
-        m.insert(
-            "cool_plate_temp_initial_layer".into(),
-            json!([f.bed_temp_initial_c.to_string()]),
-        );
-        m.insert("cool_plate_temp".into(), json!([f.bed_temp_c.to_string()]));
-        m.insert(
-            "filament_max_volumetric_speed".into(),
-            json!([format!("{:.1}", f.max_volumetric_speed_mm3s)]),
-        );
-        m.insert(
-            "filament_flow_ratio".into(),
-            json!([format!("{:.3}", f.flow_ratio)]),
-        );
-        m.insert("enable_pressure_advance".into(), json!(["1"]));
-        m.insert(
-            "pressure_advance".into(),
-            json!([format!("{:.3}", f.pressure_advance)]),
-        );
-        m.insert("fan_min_speed".into(), json!([f.fan_min_percent.to_string()]));
-        m.insert(
-            "fan_cooling_layer_time".into(),
-            json!([f.fan_min_layer_time_s.to_string()]),
-        );
-        m.insert("fan_max_speed".into(), json!([f.fan_max_percent.to_string()]));
-        m.insert(
-            "slow_down_layer_time".into(),
-            json!([f.fan_max_layer_time_s.to_string()]),
-        );
-        m.insert(
-            "slow_down_for_layer_cooling".into(),
-            json!([if f.slow_down_for_layer_cooling { "1" } else { "0" }]),
-        );
-        m.insert(
-            "overhang_fan_speed".into(),
-            json!([f.overhang_fan_percent.to_string()]),
-        );
-        m.insert(
-            "close_fan_the_first_x_layers".into(),
-            json!([f.close_fan_first_layers.to_string()]),
-        );
-        m.insert(
-            "additional_cooling_fan_speed".into(),
-            json!([f.p1s_aux_fan_percent.to_string()]),
-        );
-        if !f.inherit_p1s_default_retraction {
-            m.insert(
-                "filament_retraction_length".into(),
-                json!([format!("{:.2}", f.retraction_length_mm)]),
+        let mut proc_diff_keys: Vec<&str> = Vec::new();
+        if include_process {
+            m.insert("print_settings_id".into(), json!(p.inherits));
+
+            macro_rules! set_proc {
+                ($key:literal, $val:expr) => {{
+                    m.insert($key.into(), $val);
+                    proc_diff_keys.push($key);
+                }};
+            }
+
+            set_proc!("layer_height", json!(format!("{:.2}", p.layer_height_mm)));
+            set_proc!(
+                "initial_layer_print_height",
+                json!(format!("{:.2}", p.initial_layer_height_mm))
             );
-            m.insert(
-                "filament_retraction_speed".into(),
-                json!([f.retraction_speed_mms.to_string()]),
+            set_proc!("line_width", json!(format!("{:.2}", p.line_width_mm)));
+            set_proc!(
+                "initial_layer_line_width",
+                json!(format!("{:.2}", p.initial_layer_line_width_mm))
             );
-            m.insert("filament_z_hop".into(), json!([format!("{:.2}", f.z_hop_mm)]));
-            m.insert("filament_z_hop_types".into(), json!([f.z_hop_type]));
+            set_proc!(
+                "outer_wall_line_width",
+                json!(format!("{:.2}", p.outer_wall_line_width_mm))
+            );
+            set_proc!(
+                "inner_wall_line_width",
+                json!(format!("{:.2}", p.inner_wall_line_width_mm))
+            );
+            set_proc!(
+                "top_surface_line_width",
+                json!(format!("{:.2}", p.top_surface_line_width_mm))
+            );
+            set_proc!(
+                "sparse_infill_line_width",
+                json!(format!("{:.2}", p.sparse_infill_line_width_mm))
+            );
+            set_proc!("wall_generator", json!(p.wall_generator));
+            set_proc!("wall_loops", json!(p.wall_loops.to_string()));
+            set_proc!("top_shell_layers", json!(p.top_shell_layers.to_string()));
+            set_proc!(
+                "bottom_shell_layers",
+                json!(p.bottom_shell_layers.to_string())
+            );
+            set_proc!("top_surface_pattern", json!(p.top_surface_pattern));
+            set_proc!(
+                "internal_solid_infill_pattern",
+                json!(p.internal_solid_infill_pattern)
+            );
+            set_proc!(
+                "sparse_infill_density",
+                json!(format!("{}%", p.sparse_infill_density_percent))
+            );
+            set_proc!("sparse_infill_pattern", json!(p.sparse_infill_pattern));
+            set_proc!(
+                "initial_layer_speed",
+                json!(p.initial_layer_speed_mms.to_string())
+            );
+            set_proc!(
+                "initial_layer_infill_speed",
+                json!(p.initial_layer_infill_speed_mms.to_string())
+            );
+            set_proc!("outer_wall_speed", json!(p.outer_wall_speed_mms.to_string()));
+            set_proc!("inner_wall_speed", json!(p.inner_wall_speed_mms.to_string()));
+            set_proc!(
+                "sparse_infill_speed",
+                json!(p.sparse_infill_speed_mms.to_string())
+            );
+            set_proc!(
+                "internal_solid_infill_speed",
+                json!(p.internal_solid_infill_speed_mms.to_string())
+            );
+            set_proc!(
+                "top_surface_speed",
+                json!(p.top_surface_speed_mms.to_string())
+            );
+            set_proc!("bridge_speed", json!(p.bridge_speed_mms.to_string()));
+            set_proc!(
+                "internal_bridge_speed",
+                json!(p.internal_bridge_speed_mms.to_string())
+            );
+            set_proc!(
+                "overhang_1_4_speed",
+                json!(p.overhang_speeds_mms[0].to_string())
+            );
+            set_proc!(
+                "overhang_2_4_speed",
+                json!(p.overhang_speeds_mms[1].to_string())
+            );
+            set_proc!(
+                "overhang_3_4_speed",
+                json!(p.overhang_speeds_mms[2].to_string())
+            );
+            set_proc!(
+                "overhang_4_4_speed",
+                json!(p.overhang_speeds_mms[3].to_string())
+            );
+            set_proc!(
+                "thick_bridges",
+                json!(if p.thick_bridges { "1" } else { "0" })
+            );
+            set_proc!("bridge_flow", json!(format!("{:.2}", p.bridge_flow)));
+            set_proc!(
+                "default_acceleration",
+                json!(p.default_acceleration_mms2.to_string())
+            );
+            set_proc!(
+                "outer_wall_acceleration",
+                json!(p.outer_wall_acceleration_mms2.to_string())
+            );
+            set_proc!(
+                "enable_support",
+                json!(if p.enable_support { "1" } else { "0" })
+            );
+            set_proc!("support_type", json!(p.support_type));
+            set_proc!("support_style", json!(p.support_style));
+            set_proc!(
+                "support_threshold_angle",
+                json!(p.support_threshold_angle_deg.to_string())
+            );
+            if p.enable_support {
+                set_proc!("support_remove_small_overhang", json!("0"));
+            }
+            set_proc!(
+                "support_top_z_distance",
+                json!(format!("{:.2}", p.support_top_z_distance_mm))
+            );
+            set_proc!(
+                "support_bottom_z_distance",
+                json!(format!("{:.2}", p.support_bottom_z_distance_mm))
+            );
+            set_proc!(
+                "support_interface_top_layers",
+                json!(p.support_interface_top_layers.to_string())
+            );
+            set_proc!(
+                "support_interface_bottom_layers",
+                json!(p.support_interface_bottom_layers.to_string())
+            );
+            set_proc!(
+                "support_interface_pattern",
+                json!(p.support_interface_pattern)
+            );
+            set_proc!(
+                "support_interface_spacing",
+                json!(format!("{:.2}", p.support_interface_spacing_mm))
+            );
+            set_proc!(
+                "support_object_xy_distance",
+                json!(format!("{:.2}", p.support_object_xy_distance_mm))
+            );
+            set_proc!(
+                "support_expansion",
+                json!(format!("{:.1}", p.support_expansion_mm))
+            );
+            set_proc!(
+                "support_object_first_layer_gap",
+                json!(format!("{:.2}", p.support_object_first_layer_gap_mm))
+            );
+            set_proc!(
+                "independent_support_layer_height",
+                json!(if p.independent_support_layer_height {
+                    "1"
+                } else {
+                    "0"
+                })
+            );
+            set_proc!("brim_type", json!(p.brim_type));
+            set_proc!("brim_width", json!(format!("{:.1}", p.brim_width_mm)));
+            set_proc!(
+                "elefant_foot_compensation",
+                json!(format!("{:.2}", p.elefant_foot_compensation_mm))
+            );
         }
+
+        let mut fil_diff_keys: Vec<&str> = Vec::new();
+        let rep_slots = |val: String| -> Value {
+            Value::Array(vec![Value::String(val); slot_count])
+        };
+
+        if include_filament {
+            m.insert("filament_settings_id".into(), rep_slots(f.inherits.clone()));
+            m.insert("filament_type".into(), rep_slots(f.filament_type.clone()));
+            m.insert(
+                "filament_vendor".into(),
+                rep_slots(self.request.brand_spec.brand.clone()),
+            );
+
+            macro_rules! set_fil {
+                ($key:literal, $val:expr) => {{
+                    m.insert($key.into(), rep_slots($val));
+                    fil_diff_keys.push($key);
+                }};
+            }
+
+            set_fil!("filament_density", format!("{:.2}", f.density_g_cm3));
+            set_fil!(
+                "nozzle_temperature_initial_layer",
+                f.nozzle_temp_initial_c.to_string()
+            );
+            set_fil!("nozzle_temperature", f.nozzle_temp_c.to_string());
+            set_fil!(
+                "textured_plate_temp_initial_layer",
+                f.bed_temp_initial_c.to_string()
+            );
+            set_fil!("textured_plate_temp", f.bed_temp_c.to_string());
+            set_fil!(
+                "hot_plate_temp_initial_layer",
+                f.bed_temp_initial_c.to_string()
+            );
+            set_fil!("hot_plate_temp", f.bed_temp_c.to_string());
+            set_fil!(
+                "eng_plate_temp_initial_layer",
+                f.bed_temp_initial_c.to_string()
+            );
+            set_fil!("eng_plate_temp", f.bed_temp_c.to_string());
+            set_fil!(
+                "cool_plate_temp_initial_layer",
+                f.bed_temp_initial_c.to_string()
+            );
+            set_fil!("cool_plate_temp", f.bed_temp_c.to_string());
+            set_fil!(
+                "filament_max_volumetric_speed",
+                format!("{:.1}", f.max_volumetric_speed_mm3s)
+            );
+            set_fil!("filament_flow_ratio", format!("{:.3}", f.flow_ratio));
+            set_fil!("enable_pressure_advance", "1".to_string());
+            set_fil!("pressure_advance", format!("{:.3}", f.pressure_advance));
+            set_fil!("fan_min_speed", f.fan_min_percent.to_string());
+            set_fil!(
+                "fan_cooling_layer_time",
+                f.fan_min_layer_time_s.to_string()
+            );
+            set_fil!("fan_max_speed", f.fan_max_percent.to_string());
+            set_fil!(
+                "slow_down_layer_time",
+                f.fan_max_layer_time_s.to_string()
+            );
+            set_fil!(
+                "slow_down_for_layer_cooling",
+                if f.slow_down_for_layer_cooling {
+                    "1".to_string()
+                } else {
+                    "0".to_string()
+                }
+            );
+            set_fil!("overhang_fan_speed", f.overhang_fan_percent.to_string());
+            set_fil!(
+                "close_fan_the_first_x_layers",
+                f.close_fan_first_layers.to_string()
+            );
+            set_fil!(
+                "additional_cooling_fan_speed",
+                f.p1s_aux_fan_percent.to_string()
+            );
+
+            if !f.inherit_p1s_default_retraction {
+                set_fil!(
+                    "filament_retraction_length",
+                    format!("{:.2}", f.retraction_length_mm)
+                );
+                set_fil!(
+                    "filament_retraction_speed",
+                    f.retraction_speed_mms.to_string()
+                );
+                set_fil!("filament_z_hop", format!("{:.2}", f.z_hop_mm));
+                set_fil!("filament_z_hop_types", f.z_hop_type.clone());
+            }
+        }
+
+        // Synchronize `inherits_group` and `different_settings_to_system` (`[process, filament_1..N, printer]`)
+        // so Bambu Studio and OrcaSlicer keep every single embedded override active in the GUI!
+        let total_groups = slot_count + 2;
+        let old_diffs: Vec<String> = m
+            .get("different_settings_to_system")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .map(|x| x.as_str().unwrap_or("").to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let mut new_diffs = Vec::with_capacity(total_groups);
+        let prev_proc_diff = old_diffs.first().map(String::as_str).unwrap_or("");
+        new_diffs.push(Value::String(if include_process {
+            merge_semicolon_keys(prev_proc_diff, &proc_diff_keys)
+        } else {
+            prev_proc_diff.to_string()
+        }));
+
+        for slot_idx in 0..slot_count {
+            let prev_fil_diff = old_diffs
+                .get(1 + slot_idx)
+                .map(String::as_str)
+                .unwrap_or("");
+            new_diffs.push(Value::String(if include_filament {
+                merge_semicolon_keys(prev_fil_diff, &fil_diff_keys)
+            } else {
+                prev_fil_diff.to_string()
+            }));
+        }
+
+        let prev_printer_diff = if old_diffs.len() >= total_groups {
+            old_diffs.last().map(String::as_str).unwrap_or("")
+        } else {
+            ""
+        };
+        new_diffs.push(Value::String(merge_semicolon_keys(
+            prev_printer_diff,
+            printer_diff_keys,
+        )));
+        m.insert("different_settings_to_system".into(), Value::Array(new_diffs));
+
+        let old_inherits: Vec<String> = m
+            .get("inherits_group")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .map(|x| x.as_str().unwrap_or("").to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut new_inherits = Vec::with_capacity(total_groups);
+        new_inherits.push(Value::String(if include_process {
+            p.inherits.clone()
+        } else {
+            old_inherits
+                .first()
+                .cloned()
+                .unwrap_or_else(|| p.inherits.clone())
+        }));
+        for slot_idx in 0..slot_count {
+            new_inherits.push(Value::String(if include_filament {
+                f.inherits.clone()
+            } else {
+                old_inherits
+                    .get(1 + slot_idx)
+                    .cloned()
+                    .unwrap_or_else(|| f.inherits.clone())
+            }));
+        }
+        new_inherits.push(Value::String(
+            self.request
+                .nozzle
+                .bambu_printer_preset_name()
+                .to_string(),
+        ));
+        m.insert("inherits_group".into(), Value::Array(new_inherits));
 
         m
     }
+
+    /// Produces the combined Bambu Studio / OrcaSlicer `Metadata/project_settings.config` key-value overrides.
+    pub fn to_slicer_project_overrides(&self) -> Map<String, Value> {
+        self.build_3mf_project_settings_config(None, true, true)
+    }
+}
+
+/// Synthesizes a pure, geometry-neutral **Standalone Filament Profile & Print Settings Process Profile**
+/// for the Bambu Lab P1S + AMS + Creality Dryer without requiring any 3D model to be loaded!
+pub fn run_standalone_profile_tuning(req: &OptimizationRequest) -> OptimizationReport {
+    // Neutral 35x35x35 mm reference block (no overhangs, no wide-flat plate override, no pockets, no cage cavity)
+    let [x0, y0, z0] = [0.0f32, 0.0, 0.0];
+    let [x1, y1, z1] = [35.0f32, 35.0, 35.0];
+    let neutral_mesh = TriangleMesh {
+        name: "Baseline".into(),
+        vertices: vec![
+            [x0, y0, z0],
+            [x1, y0, z0],
+            [x1, y1, z0],
+            [x0, y1, z0],
+            [x0, y0, z1],
+            [x1, y0, z1],
+            [x1, y1, z1],
+            [x0, y1, z1],
+        ],
+        triangles: vec![
+            [0, 2, 1],
+            [0, 3, 2],
+            [4, 5, 6],
+            [4, 6, 7],
+            [0, 1, 5],
+            [0, 5, 4],
+            [2, 3, 7],
+            [2, 7, 6],
+            [1, 2, 6],
+            [1, 6, 5],
+            [3, 0, 4],
+            [3, 4, 7],
+        ],
+    };
+    let mut rep = run_full_optimization(&neutral_mesh, req);
+    rep.process.preset_name = format!(
+        "PA P1S {:.2}mm {} {}",
+        rep.process.layer_height_mm, req.brand_spec.brand, req.brand_spec.line
+    );
+    rep
 }
 
 pub fn run_full_optimization(mesh: &TriangleMesh, req: &OptimizationRequest) -> OptimizationReport {
@@ -866,7 +1222,7 @@ fn synthesize_filament_preset(
 
     FilamentPresetOptimization {
         preset_name,
-        inherits: brand.base_slicer_preset.clone(),
+        inherits: req.nozzle.system_filament_inherit_name(&brand.base_slicer_preset),
         brand_display: brand.display_name(),
         filament_type: material.slicer_filament_type_tag().to_string(),
         density_g_cm3: brand.density_g_cm3,
