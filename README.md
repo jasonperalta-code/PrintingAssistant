@@ -9,7 +9,7 @@ Built with pure Rust (`eframe`/`egui` + `rayon`, zero Electron or WebView bloat)
 **While this repository is Private** (uses your signed-in Git for Windows Credential Manager or `gh` CLI automatically):
 ```powershell
 # Using Git for Windows (Git Credential Manager):
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $env:GITHUB_TOKEN = (("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=' -replace '^password=','').Trim(); irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" } | iex
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $env:GITHUB_TOKEN = ([string](("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=') -replace '^password=','').Trim(); irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" } | iex
 
 # Or if GitHub CLI (`gh`) is installed:
 (gh api repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String) | iex
@@ -223,7 +223,7 @@ Open **Windows PowerShell** (`powershell.exe` 5.1+) or **PowerShell 7** (`pwsh`)
   ```powershell
   # Option 1 — Using Git for Windows (Git Credential Manager):
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  $env:GITHUB_TOKEN = (("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=' -replace '^password=','').Trim()
+  $env:GITHUB_TOKEN = ([string](("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=') -replace '^password=','').Trim()
   irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" } | iex
 
   # Option 2 — Using GitHub CLI (`gh`):
@@ -255,7 +255,7 @@ To specify custom drives/folders, pin a specific release tag (e.g., `-Version v0
 ```powershell
 # Private repo parameterized install (via Git Credential Manager):
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$env:GITHUB_TOKEN = (("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=' -replace '^password=','').Trim()
+$env:GITHUB_TOKEN = ([string](("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=') -replace '^password=','').Trim()
 & ([scriptblock]::Create((irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" }))) `
   -InstallDir "D:\Tools\PrintingAssistant" `
   -DestinationDir "D:\3DPrinting\P1S_Workspace" `
