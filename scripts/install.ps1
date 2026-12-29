@@ -32,6 +32,9 @@ param(
     [Parameter(HelpMessage = "GitHub repository in owner/repo format.")]
     [string]$Repo = "jasonperalta-code/PrintingAssistant",
 
+    [Parameter(HelpMessage = "Optional GitHub token (needed only when installing from a private repository without gh or Git Credential Manager).")]
+    [string]$GitHubToken = "",
+
     [Parameter(HelpMessage = "Add InstallDir to the current user's PATH environment variable.")]
     [switch]$AddToPath,
 
@@ -58,6 +61,96 @@ try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
 } catch {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+}
+
+function Resolve-PrivateRepoToken {
+    param([string]$ExplicitToken, [bool]$AllowPrompt)
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitToken)) { return $ExplicitToken.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) { return $env:GITHUB_TOKEN.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) { return $env:GH_TOKEN.Trim() }
+
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        try {
+            $GhTok = (& gh auth token 2>$null)
+            if ($LASTEXITCODE -eq 0 -and (-not [string]::IsNullOrWhiteSpace($GhTok))) {
+                return ($GhTok | Select-Object -First 1).Trim()
+            }
+        } catch {}
+    }
+
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        try {
+            $CredOut = ("protocol=https`nhost=github.com`n`n" | & git credential fill 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $CredOut) {
+                $PassLine = $CredOut | Where-Object { $_ -match '^password=' } | Select-Object -First 1
+                if ($PassLine) {
+                    $Extracted = ($PassLine -replace '^password=', '').Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($Extracted)) {
+                        return $Extracted
+                    }
+                }
+            }
+        } catch {}
+    }
+
+    if ($AllowPrompt) {
+        Write-Host "Repository '$Repo' is private. Sign in via Git/gh or paste a GitHub Personal Access Token ('repo' read scope)." -ForegroundColor Yellow
+        $Sec = Read-Host "GitHub Token (input hidden)" -AsSecureString
+        $Bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Sec)
+        try {
+            $Plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto($Bstr)
+            if (-not [string]::IsNullOrWhiteSpace($Plain)) { return $Plain.Trim() }
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr)
+        }
+    }
+
+    return ""
+}
+
+function Save-GitHubReleaseAsset {
+    param(
+        [Parameter(Mandatory = $true)]$Asset,
+        [Parameter(Mandatory = $true)][string]$OutFile,
+        [string]$Token = ""
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Token)) {
+        Invoke-WebRequest -Uri $Asset.browser_download_url -OutFile $OutFile -UseBasicParsing
+        return
+    }
+
+    # Private GitHub release assets require hitting the API asset endpoint with Accept: application/octet-stream,
+    # catching the 302 presigned redirect, and downloading WITHOUT forwarding the Authorization header
+    # (Windows PowerShell 5.1 otherwise forwards Authorization to objects.githubusercontent.com and fails).
+    $Req = [System.Net.HttpWebRequest]::Create($Asset.url)
+    $Req.Method = "GET"
+    $Req.Accept = "application/octet-stream"
+    $Req.UserAgent = "PrintingAssistant-PowerShell-Installer"
+    $Req.Headers.Add("Authorization", "Bearer $Token")
+    $Req.AllowAutoRedirect = $false
+
+    $Resp = $null
+    try {
+        $Resp = [System.Net.HttpWebResponse]$Req.GetResponse()
+    } catch [System.Net.WebException] {
+        if ($_.Exception.Response) {
+            $Resp = [System.Net.HttpWebResponse]$_.Exception.Response
+        } else {
+            throw
+        }
+    }
+
+    $StatusCode = [int]$Resp.StatusCode
+    $RedirectUrl = $Resp.Headers["Location"]
+    $Resp.Close()
+
+    if ($RedirectUrl -and $StatusCode -ge 300 -and $StatusCode -lt 400) {
+        Invoke-WebRequest -Uri $RedirectUrl -OutFile $OutFile -UseBasicParsing
+    } else {
+        throw "Failed to resolve GitHub release asset stream for '$($Asset.name)' (HTTP $StatusCode)."
+    }
 }
 
 Write-Host ""
@@ -125,9 +218,22 @@ if (-not $FromSource) {
     New-Item -ItemType Directory -Force -Path $TempStage | Out-Null
 
     try {
+        $ActiveToken = if (-not [string]::IsNullOrWhiteSpace($GitHubToken)) {
+            $GitHubToken.Trim()
+        } elseif (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
+            $env:GITHUB_TOKEN.Trim()
+        } elseif (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+            $env:GH_TOKEN.Trim()
+        } else {
+            ""
+        }
+
         $Headers = @{
             "User-Agent" = "PrintingAssistant-PowerShell-Installer"
             "Accept"     = "application/vnd.github+json"
+        }
+        if (-not [string]::IsNullOrWhiteSpace($ActiveToken)) {
+            $Headers["Authorization"] = "Bearer $ActiveToken"
         }
 
         if ($Version -eq "latest") {
@@ -139,7 +245,22 @@ if (-not $FromSource) {
             Write-Host "==> Querying GitHub Release $NormalizedTag from $Repo..." -ForegroundColor Green
         }
 
-        $ReleaseInfo = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -Method Get
+        try {
+            $ReleaseInfo = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -Method Get
+        } catch {
+            if ([string]::IsNullOrWhiteSpace($ActiveToken)) {
+                $ActiveToken = Resolve-PrivateRepoToken -ExplicitToken "" -AllowPrompt $IsInteractive
+                if (-not [string]::IsNullOrWhiteSpace($ActiveToken)) {
+                    $Headers["Authorization"] = "Bearer $ActiveToken"
+                    $ReleaseInfo = Invoke-RestMethod -Uri $ApiUrl -Headers $Headers -Method Get
+                } else {
+                    throw "Could not access '$ApiUrl' (repository may be private and no GitHub credentials were found via GITHUB_TOKEN, gh CLI, or Git Credential Manager)."
+                }
+            } else {
+                throw
+            }
+        }
+
         $ReleaseTag = $ReleaseInfo.tag_name
         $ZipAsset = $ReleaseInfo.assets | Where-Object { $_.name -eq $AssetZipName } | Select-Object -First 1
         $ShaAsset = $ReleaseInfo.assets | Where-Object { $_.name -eq $ChecksumFileName } | Select-Object -First 1
@@ -150,11 +271,11 @@ if (-not $FromSource) {
 
         $ZipDownloadPath = Join-Path $TempStage $AssetZipName
         Write-Host "==> Downloading $AssetZipName ($ReleaseTag)..." -ForegroundColor Green
-        Invoke-WebRequest -Uri $ZipAsset.browser_download_url -OutFile $ZipDownloadPath -UseBasicParsing
+        Save-GitHubReleaseAsset -Asset $ZipAsset -OutFile $ZipDownloadPath -Token $ActiveToken
 
         if ($ShaAsset) {
             $ShaDownloadPath = Join-Path $TempStage $ChecksumFileName
-            Invoke-WebRequest -Uri $ShaAsset.browser_download_url -OutFile $ShaDownloadPath -UseBasicParsing
+            Save-GitHubReleaseAsset -Asset $ShaAsset -OutFile $ShaDownloadPath -Token $ActiveToken
             $ExpectedLine = Get-Content $ShaDownloadPath | Where-Object { $_ -match [regex]::Escape($AssetZipName) } | Select-Object -First 1
             if ($ExpectedLine) {
                 $ExpectedHash = ($ExpectedLine -split '\s+')[0].Trim().ToUpperInvariant()

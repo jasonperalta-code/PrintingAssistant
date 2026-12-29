@@ -6,6 +6,16 @@ Built with pure Rust (`eframe`/`egui` + `rayon`, zero Electron or WebView bloat)
 
 ### Quick Install (Windows 10 / 11 PowerShell — No Rust Required)
 
+**While this repository is Private** (uses your signed-in Git for Windows Credential Manager or `gh` CLI automatically):
+```powershell
+# Using Git for Windows (Git Credential Manager):
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $env:GITHUB_TOKEN = (("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=' -replace '^password=','').Trim(); irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" } | iex
+
+# Or if GitHub CLI (`gh`) is installed:
+(gh api repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String) | iex
+```
+
+**If the repository is Public**:
 ```powershell
 irm https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1 | iex
 ```
@@ -207,15 +217,32 @@ All installation methods install into **your user-specified folder** and store a
 
 ### Option A (Recommended): One-Line Interactive PowerShell Install (No Rust Required)
 
-Open **Windows PowerShell** (`powershell.exe` 5.1+) or **PowerShell 7** (`pwsh`) and run:
+Open **Windows PowerShell** (`powershell.exe` 5.1+) or **PowerShell 7** (`pwsh`):
 
-```powershell
-irm https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1 | iex
-```
+- **If the repository is Private** (authenticates automatically via Git for Windows Credential Manager, `gh` CLI, or a Personal Access Token—because GitHub returns `404: Not Found` on unauthenticated `raw.githubusercontent.com` requests for private repos):
+  ```powershell
+  # Option 1 — Using Git for Windows (Git Credential Manager):
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $env:GITHUB_TOKEN = (("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=' -replace '^password=','').Trim()
+  irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" } | iex
+
+  # Option 2 — Using GitHub CLI (`gh`):
+  (gh api repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String) | iex
+
+  # Option 3 — Using a GitHub Personal Access Token (`repo` read scope) if neither Git nor `gh` is installed:
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $sec = Read-Host "GitHub PAT" -AsSecureString; $env:GITHUB_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" } | iex
+  ```
+
+- **If the repository is Public**:
+  ```powershell
+  irm https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1 | iex
+  ```
 
 What this installer does:
 1. Prompts you for your **Install Folder** (defaults to `$HOME\PrintingAssistant` if you press `Enter`) and your **User Destination Folder** (defaults to `<InstallFolder>\PrintingAssistant_Output` — never `%APPDATA%`).
-2. Downloads `PrintingAssistant-Windows-x86_64.zip` and `SHA256SUMS.txt` from the latest [GitHub Release](https://github.com/jasonperalta-code/PrintingAssistant/releases/latest) and verifies the **SHA-256 checksum**.
+2. Downloads `PrintingAssistant-Windows-x86_64.zip` and `SHA256SUMS.txt` from the latest [GitHub Release](https://github.com/jasonperalta-code/PrintingAssistant/releases/latest) (handling private-repo API stream redirects safely on Windows PowerShell 5.1 & 7) and verifies the **SHA-256 checksum**.
 3. Extracts `printing-assistant.exe` and `p1s_printing_assistant.py`, clears Windows Mark-of-the-Web (`Unblock-File`), and persists your chosen destination folder via `printing-assistant.exe set-destination`.
 4. Optionally adds the install folder to your **User `PATH`**, exports the **native OrcaSlicer plugin** bundle into `<DestinationDir>\orca_plugins\p1s_printing_assistant`, and creates a **Desktop shortcut**.
 
@@ -226,19 +253,19 @@ What this installer does:
 To specify custom drives/folders, pin a specific release tag (e.g., `-Version v0.1.0`), or run non-interactively:
 
 ```powershell
-# Single-command parameterized install (no local script file needed):
+# Private repo parameterized install (via Git Credential Manager):
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$env:GITHUB_TOKEN = (("protocol=https`nhost=github.com`n`n" | git credential fill) -match '^password=' -replace '^password=','').Trim()
+& ([scriptblock]::Create((irm "https://api.github.com/repos/jasonperalta-code/PrintingAssistant/contents/scripts/install.ps1" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github.raw"; "User-Agent" = "PowerShell" }))) `
+  -InstallDir "D:\Tools\PrintingAssistant" `
+  -DestinationDir "D:\3DPrinting\P1S_Workspace" `
+  -AddToPath -CreateShortcut -ExportOrcaPlugin -Launch -NonInteractive
+
+# Public repo parameterized install:
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1))) `
   -InstallDir "D:\Tools\PrintingAssistant" `
   -DestinationDir "D:\3DPrinting\P1S_Workspace" `
   -AddToPath -CreateShortcut -ExportOrcaPlugin -Launch -NonInteractive
-```
-
-Or download `install.ps1` first to inspect it before running:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-Invoke-WebRequest "https://raw.githubusercontent.com/jasonperalta-code/PrintingAssistant/main/scripts/install.ps1" -OutFile ".\install.ps1"
-.\install.ps1 -InstallDir "D:\Tools\PrintingAssistant" -DestinationDir "D:\3DPrinting\P1S_Workspace" -AddToPath -ExportOrcaPlugin
 ```
 
 | `install.ps1` Parameter | Description |
@@ -246,6 +273,7 @@ Invoke-WebRequest "https://raw.githubusercontent.com/jasonperalta-code/PrintingA
 | `-InstallDir <Path>` | Folder where `printing-assistant.exe` is installed. |
 | `-DestinationDir <Path>` | User-specified Destination Folder for presets, custom brands, calibration `.3mf` plates, plugins, and camera stills (never `%APPDATA%`). |
 | `-Version <Tag>` | Specific release tag to install (e.g., `v0.1.0`); defaults to `latest`. |
+| `-GitHubToken <Token>` | Optional GitHub token for private repositories (auto-detected from `$env:GITHUB_TOKEN`, `gh auth token`, or Git Credential Manager when omitted). |
 | `-AddToPath` | Adds `-InstallDir` to your Windows User `PATH` so `printing-assistant` works from any terminal. |
 | `-ExportOrcaPlugin` | Exports the native OrcaSlicer Tab + Dock Panel extension into `<DestinationDir>\orca_plugins`. |
 | `-CreateShortcut` | Creates a **P1S Printing Assistant** shortcut on your Windows Desktop. |
